@@ -1,6 +1,6 @@
 #ifndef TTL2DVI_VERSION_H
 #define TTL2DVI_VERSION_H
 
-#define TTL2DVI_VERSION "0.2.3"
+#define TTL2DVI_VERSION "0.2.4"
 
 #endif

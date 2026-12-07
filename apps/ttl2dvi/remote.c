@@ -125,14 +125,20 @@ void remote_init(void)
 uint remote_poll(void)
 {
     const uint64_t now = time_us_64();
-    if (now - s_held_us >= HOLD_US) {
-        s_held = 0;
-        s_key  = NULL;
+    uint32_t c;
+
+    // Released: nothing since the last poll, and nothing for HOLD_US. Frames
+    // waiting in the FIFO mean still held, however slow the main loop was.
+    if (!ir_get(&c)) {
+        if (now - s_held_us >= HOLD_US) {
+            s_held = 0;
+            s_key  = NULL;
+        }
+        return 0;
     }
 
     uint ev = 0;
-    uint32_t c;
-    while (ir_get(&c)) {
+    do {
         if (!ir_valid(c)) {
             if (s_sniff) printf("ir: bad %08lX\n", (unsigned long)c);
             continue;
@@ -158,7 +164,7 @@ uint remote_poll(void)
                    s_key ? "  -> " : "", s_key ? (int)s_key->len : 0, s_key ? s_key->cmd : "");
         if (learning) learn_code(c);
         else if (s_key) ev |= act(s_key);
-    }
+    } while (ir_get(&c));
     return ev;
 }
 

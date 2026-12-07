@@ -191,9 +191,13 @@ void capture_init(void)
     dma_channel_configure(dma_chan, &dc, rawbuf, &pio->rxf[sm], RAW_WORDS, false);
 }
 
+// Longer than the slowest frame (45 Hz, 22 ms), short enough that the main
+// loop keeps polling buttons and IR with no signal.
+#define VSYNC_TIMEOUT_MS 40
+
 static bool wait_vsync(bool level)
 {
-    absolute_time_t d = make_timeout_time_ms(100);
+    absolute_time_t d = make_timeout_time_ms(VSYNC_TIMEOUT_MS);
     while (gpio_get(PIN_VSYNC) != (uint)level)
         if (time_reached(d)) return false;
     return true;
