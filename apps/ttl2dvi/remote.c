@@ -137,8 +137,9 @@ uint remote_poll(void)
             if (s_sniff) printf("ir: bad %08lX\n", (unsigned long)c);
             continue;
         }
-        // A repeat carries no code: it's the button still held.
-        if (c == IR_REPEAT) {
+        // A repeat carries no code: it's the button still held. So is the same
+        // code again before the hold times out: some remotes resend the frame.
+        if (c == IR_REPEAT || c == s_held) {
             if (!s_held) continue;
             s_held_us = now;
             if (s_sniff) printf("ir: repeat %08lX\n", (unsigned long)s_held);

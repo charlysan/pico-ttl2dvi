@@ -20,6 +20,8 @@
 #include "learn.h"
 #include "tune.h"
 
+#define BLANK_US 1000000u   // no signal this long: clear the last frame
+
 // ENTER + PREV / NEXT held: a countdown over whatever the OSD shows, then a
 // reset / BOOTSEL. Letting go of either cancels it.
 static void combos(uint ev)
@@ -98,12 +100,22 @@ int main(void) {
     console_register("fastcap", cmd_fastcap, "high-rate capture for tools/autotune.py: fastcap [skip lines]");
     console_register("dvi_test", cmd_test, "run dvi test pattern");
 
+    uint64_t lost_us = 0;           // when grabs started failing
+    bool blanked = false;
     while (true) {
         if (!capture_grab()) {
             signal_lost();
             osd_lost();
+            const uint64_t now = time_us_64();
+            if (!lost_us) lost_us = now;
+            if (!blanked && now - lost_us >= BLANK_US) {
+                video_clear();
+                blanked = true;
+            }
             auto_poll(0);
         } else {
+            lost_us = 0;
+            blanked = false;
             const uint32_t line = capture_line_cycles();
             signal_feed(line, capture_height());
             osd_frame(line, capture_height());
