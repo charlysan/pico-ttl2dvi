@@ -51,11 +51,7 @@ int  settings_boot_mode(void);          // mode for video_preselect_mode(), or -
 void settings_apply_boot(void);
 void settings_apply_default(void);      // after an EGA family or live card switch
 
-// Every grabbed frame of the active source. A new timing, steady for a few
-// frames, gets its stored position, or the slot's own values if it has none.
-// Knobs changed while a timing is live are remembered for it (RAM; save keeps
-// them). settings_timing_leave() records the live one: call it before an EGA
-// family or card switch.
+// Every grabbed frame of the active source.
 void settings_timing_poll(uint32_t line, uint32_t pulse);
 void settings_timing_leave(void);
 const settings_timing_t *settings_live_timings(int *cur);  // current group, cur = live entry or -1
