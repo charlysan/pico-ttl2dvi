@@ -32,7 +32,7 @@ void cmd_status(int argc, char **argv) {
 
     const source_mode_t *src = source_active();
     printf("  SOURCE: %s, %u data bits, %ux\n",
-           src->name, src->data_bits, capture_oversample());
+           source_label(), src->data_bits, capture_oversample());
     printf("  SYSCLK: %lu.%03lu MHz\n",
            (unsigned long)(f / 1000000),
            (unsigned long)((f / 1000) % 1000));
@@ -133,15 +133,18 @@ void cmd_source(int argc, char **argv) {
     printf("  auto detection: %s\n", source_auto() ? "on" : "off");
     for (uint i = 0; i < source_count(); i++) {
         const source_mode_t *s = source_get(i);
-        printf("  %u  %-6s %u data bits @ GP%u, %u px, %u.%03u MHz dot%s, sysclk %u",
+        printf("  %u  %-8s %u data bits @ GP%u, %u px, %u.%03u MHz dot%s, sysclk %u",
                i, s->name, s->data_bits, s->data_base, s->active_w,
                s->dot_hz / 1000000u, (s->dot_hz / 1000u) % 1000u,
                i == source_active_index() && capture_oversample() > 1 ? " (2x)" : "",
                s->sysclk_khz / 1000u);
         if (s->sysclk_khz % 1000u) printf(".%u", (s->sysclk_khz % 1000u) / 100u);
-        printf(" MHz%s%s\n", s->id == SRC_ID_EGA ? ", both families" : "",
+        printf(" MHz%s%s\n", s->type == SRC_ID_EGA ? ", both families" : "",
                i == source_active_index() ? "   <- current" : "");
     }
+    if (source_skipped())
+        printf("  cards.ini: %u section%s skipped (bad key or value, or sysclk out of reach)\n",
+               source_skipped(), source_skipped() == 1 ? "" : "s");
 }
 
 void cmd_mode(int argc, char **argv) {
@@ -328,6 +331,19 @@ static bool slot_arg(int argc, char **argv, uint *n) {
     return true;
 }
 
+static void print_timings(const settings_timing_t *tab, int cur, const char *indent)
+{
+    const uint32_t sys = clock_get_hz(clk_sys);
+    const uint px = capture_px_cyc() ? capture_px_cyc() : 1u;
+    for (uint i = 0; i < SETTINGS_TIMINGS; i++) {
+        const settings_timing_t *e = &tab[i];
+        if (!e->line) continue;
+        printf("%s%c %lu Hz, pulse %u px: bp %d, phase %u, hpos %d, vpos %d\n", indent,
+               (int)i == cur ? '>' : ' ', (unsigned long)(sys / e->line),
+               (e->pulse + px / 2u) / px, e->bp, e->phase, e->hpos, e->vpos);
+    }
+}
+
 void cmd_slots(int argc, char **argv) {
     (void)argc; (void)argv;
     const int def = settings_default();
@@ -342,8 +358,24 @@ void cmd_slots(int argc, char **argv) {
                t->bp, t->phase, (unsigned long)(t->dot_hz / 1000000u),
                (unsigned long)((t->dot_hz / 100u) % 10000u), t->vscale, t->vpos, t->hpos,
                t->scanlines ? "on" : "off", t->lvl_normal, t->lvl_bright);
+        if (settings_slot_card(t) != source_active()->id)
+            printf("       saved on %s: loads by hand, never as default here\n",
+                   source_card_name(settings_slot_card(t)));
+        print_timings(settings_slot_timings(n), -1, "      ");
     }
     if (def >= 0) printf("  * = default, applied at boot\n");
+    int cur;
+    const settings_timing_t *live = settings_live_timings(&cur);
+    bool any = false;
+    for (uint i = 0; i < SETTINGS_TIMINGS; i++) any |= live[i].line != 0;
+    printf("  live timings, > = now (save keeps them):%s\n", any ? "" : " none yet");
+    print_timings(live, cur, "  ");
+    uint32_t line, pulse;
+    if (settings_timing_now(&line, &pulse) && cur < 0) {
+        const uint px = capture_px_cyc() ? capture_px_cyc() : 1u;
+        printf("  > %lu Hz, pulse %lu px: the slot's values\n",
+               (unsigned long)(clock_get_hz(clk_sys) / line), (unsigned long)((pulse + px / 2u) / px));
+    }
 }
 
 void cmd_save(int argc, char **argv) {
@@ -373,7 +405,13 @@ void cmd_default(int argc, char **argv) {
     }
     if (!strcmp(argv[1], "off")) { settings_set_default(-1); return; }
     if (!slot_arg(argc, argv, &n)) return;
-    if (!settings_slot(n)) { printf("slot %u is empty\n", n); return; }
+    const settings_slot_t *t = settings_slot(n);
+    if (!t) { printf("slot %u is empty\n", n); return; }
+    if (settings_slot_card(t) != source_active()->id) {
+        printf("slot %u was saved on %s: save it again on this card first\n", n,
+               source_card_name(settings_slot_card(t)));
+        return;
+    }
     settings_set_default((int)n);
 }
 

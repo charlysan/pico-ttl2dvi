@@ -25,6 +25,7 @@ uint capture_px_cyc(void);                       // sysclk per pixel, rounded
 uint capture_sample_cyc(void);                   // sysclk per sample
 uint32_t capture_spp(void);                      // samples per pixel, 16.16
 uint32_t capture_line_cycles(void);              // last measured line, sysclk
+uint32_t capture_pulse(void);                    // HSYNC pulse the window is placed with, sysclk
 uint32_t capture_frames(void);                   // frames grabbed since boot
 void capture_lines_range(uint *lo, uint *hi);    // frame heights since the last call
 bool capture_grab(void); // true = got a frame, false = no sync

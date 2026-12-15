@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <string.h>
+#include "report.h"
 #include "pico/stdlib.h"
 #include "version.h"
 #include "capture.h"
@@ -87,7 +88,11 @@ static const item_t sampling[] = {
 static uint nslots(void)         { return SETTINGS_SLOTS; }
 static uint nslots_off(void)     { return SETTINGS_SLOTS + 1u; }
 static bool slot_used(uint i)    { return settings_slot(i) != NULL; }
-static bool default_ok(uint i)   { return !i || slot_used(i - 1u); }
+static bool default_ok(uint i)
+{
+    const settings_slot_t *t = i ? settings_slot(i - 1u) : NULL;
+    return !i || (t && settings_slot_card(t) == source_active()->id);
+}
 
 void menu_slot_label(uint i, char *s, size_t n)
 {
@@ -132,7 +137,7 @@ static const item_t profiles[] = {
 
 // ---- Source ----
 
-static void source_label(uint i, char *s, size_t n)
+static void source_item(uint i, char *s, size_t n)
 {
     snprintf(s, n, "%s%s", source_get(i)->name, i == source_active_index() ? " *" : "");
 }
@@ -171,7 +176,7 @@ static void detect_now(void)
 }
 
 static const item_t source[] = {
-    { "Select",      ITEM_LIST, .confirm = true, .count = source_count, .label = source_label,
+    { "Select",      ITEM_LIST, .confirm = true, .count = source_count, .label = source_item,
                      .pick = source_pick },
     { "Auto detect", ITEM_TOGGLE, .confirm = true, .get = get_auto, .set = set_auto },
     { "Detect now",  ITEM_ACTION, .run = detect_now },
@@ -188,6 +193,8 @@ static void mode_label(uint i, char *s, size_t n)
 
 static void show_status(void)  { osd_status(true); }
 static void show_version(void) { osd_message("ttl2dvi %s", TTL2DVI_VERSION); }
+static void write_report(void) { report_sd(); }
+static void write_shot(void)   { report_shot(); }
 static int  get_live(void)     { return osd_live_on(); }
 static void set_live(int v)    { osd_live(v); }
 static int  get_hold(void)     { return video_osd_hold(); }
@@ -206,6 +213,8 @@ static const item_t remote[] = {
 static const item_t info[] = {
     { "Version", ITEM_ACTION, .run = show_version },
     { "Status",  ITEM_ACTION, .run = show_status },
+    { "Report",  ITEM_ACTION, .run = write_report },
+    { "Shot",    ITEM_ACTION, .run = write_shot },
 };
 
 #define SUB(n, list) { n, ITEM_SUB, .sub = list, .nsub = count_of(list) }

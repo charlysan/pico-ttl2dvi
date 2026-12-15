@@ -8,12 +8,22 @@
      4  320x200, 4 colours   (BIOS mode 4) -- 1px checkerboard
      t  80x25 text, 16 col   (BIOS mode 3) -- 16 vertical colour bars (640-wide)
      6  640x200, 2 colours   (BIOS mode 6) -- black/white bars
+     g  centring ruler (ruler.h) in mode 00h; Space next mode, Backspace previous
      q  quit (restore 80x25 text) */
 
 #include <dos.h>
 #include <conio.h>
 #include <mem.h>
 #include <stdio.h>
+#include "ruler.h"
+
+static const grid_t grids[] = {
+    { 0x00, G_TEXT, 40, 0 }, { 0x01, G_TEXT, 40, 0 },
+    { 0x02, G_TEXT, 80, 0 }, { 0x03, G_TEXT, 80, 0 },
+    { 0x04, G_CGA4, 320, 200 }, { 0x05, G_CGA4, 320, 200 },
+    { 0x06, G_CGA2, 640, 200 },
+};
+#define NGRID (int)(sizeof grids / sizeof grids[0])
 
 static void set_mode(int mode)
 {
@@ -114,7 +124,7 @@ static void bars_640(void)
 
 int main(void)
 {
-    int k;
+    int k, gi = 0;
     printf("CGA pattern generator (ttl2dvi). Keys:\n");
     printf(" 1  320x200 4-colour bars, palette 1 (cyan/magenta/white)\n");
     printf(" 2  320x200 4-colour bars, palette 0 (green/red/brown)\n");
@@ -122,6 +132,7 @@ int main(void)
     printf(" 4  320x200 1px checkerboard      (Nyquist / shimmer test)\n");
     printf(" t  text 80x25, 16-colour bars (640-wide)\n");
     printf(" 6  640x200 2-colour bars\n");
+    printf(" g  centring ruler, mode 00h; Space = next mode (00h-06h), Backspace = previous\n");
     printf(" q  quit\n");
     printf("press a key...\n");
 
@@ -133,6 +144,9 @@ int main(void)
         case '4': checker_320(); break;
         case 't': bars_text16(); break;
         case '6': bars_640();    break;
+        case 'g': gi = 0;                      ruler_show(&grids[gi]); break;
+        case ' ': gi = (gi + 1) % NGRID;         ruler_show(&grids[gi]); break;
+        case 8:   gi = (gi + NGRID - 1) % NGRID; ruler_show(&grids[gi]); break;
         }
     }
     set_mode(3);                 /* restore 80x25 colour text */

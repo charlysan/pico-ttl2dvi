@@ -107,6 +107,7 @@ static const video_mode_t ega_modes[] = {
 
 typedef struct {
     uint8_t             src_id;
+    uint                khz;     // the sysclk the timings are for
     const video_mode_t *modes;
     uint                count;
     uint                def;
@@ -114,11 +115,15 @@ typedef struct {
 
 #define MODES(m) m, sizeof m / sizeof m[0]
 static const mode_set_t mode_sets[] = {
-    { SRC_ID_MDA16,  MODES(mda16_modes),  1 },
-    { SRC_ID_CGA,    MODES(cga_modes),    0 },
-    { SRC_ID_C128,   MODES(c128_modes),   0 },
-    { SRC_ID_EGA,    MODES(ega_modes),    0 },
+    { SRC_ID_MDA16,  256000, MODES(mda16_modes),  1 },
+    { SRC_ID_CGA,    258000, MODES(cga_modes),    0 },
+    { SRC_ID_C128,   256000, MODES(c128_modes),   0 },
+    { SRC_ID_EGA,    266400, MODES(ega_modes),    0 },
 };
+
+// A card on another sysclk: the mode's timing with htotal scaled by the same
+// ratio (back porch absorbs it), so refresh and line rate stay put.
+static struct dvi_timing g_scaled;
 
 // scratch[4] is off limits: watchdog_reboot() clears it.
 // Packed as (MAGIC << 16) | (src_id << 8) | index, so an index saved under
@@ -185,6 +190,8 @@ static inline const uint32_t *row_for(uint y)
     if (g_scanlines && rep > 1 && d - r * rep == rep - 1) return zero_row;
     return r < n ? &framebuf[r * g_fb_words] : zero_row;
 }
+
+const uint32_t *video_display_row(uint y) { return row_for(y); }
 
 // OSD: one line of 8x8 text in a black box, drawn by core1 over display lines
 // [osd_y, osd_y + OSD_H). The picture shows either side.
@@ -412,7 +419,7 @@ static void core1_main(void)
 
 void video_init(void)
 {
-    const uint8_t src_id = source_active()->id;
+    const uint8_t src_id = source_active()->type;
     for (uint i = 0; i < sizeof mode_sets / sizeof mode_sets[0]; i++)
         if (mode_sets[i].src_id == src_id) g_set = &mode_sets[i];
 
@@ -425,6 +432,15 @@ void video_init(void)
 
     const video_mode_t *m = &g_set->modes[g_mode];
     const struct dvi_timing *t = m->timing;
+    const uint khz = source_active()->sysclk_khz;
+    if (khz != g_set->khz) {
+        const int h  = (int)(t->h_front_porch + t->h_sync_width + t->h_back_porch + t->h_active_pixels);
+        const int h2 = (int)(((uint64_t)h * khz + g_set->khz / 2u) / g_set->khz);
+        g_scaled = *t;
+        g_scaled.h_back_porch = (uint)((int)t->h_back_porch + h2 - h);
+        g_scaled.bit_clk_khz  = khz;
+        t = &g_scaled;
+    }
     g_bpp      = m->bpp;
     g_lines    = t->v_active_lines;
     g_fb_w     = t->h_active_pixels;

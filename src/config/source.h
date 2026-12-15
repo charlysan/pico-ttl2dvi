@@ -11,7 +11,8 @@
 #define SRC_ID_EGA     5
 
 typedef struct {
-    uint8_t     id;
+    uint8_t     id;          // the card's, from data/cards.ini; stored across reboots
+    uint8_t     type;        // SRC_ID_* of the source it is a card of
     const char *name;
     uint        sysclk_khz;
     uint        active_w;    // visible pixels per line
@@ -25,10 +26,16 @@ typedef struct {
                              // another rate aren't rendered
 } source_mode_t;
 
-// Call first in main(), before the overclock. The source and auto flag come
-// from watchdog scratch (set before a warm reboot); after a power cycle, when
-// scratch is empty, from stored_id / stored_auto (the settings flash).
-void source_init(uint8_t stored_id, bool stored_auto);
+// Call first in main(), before the overclock. The sources are the cards in
+// cards (data/cards.ini as text); a bad section is skipped. The card and auto
+// flag come from watchdog scratch (set before a warm reboot); after a power
+// cycle, when scratch is empty, from stored_id / stored_auto (the settings flash).
+void source_init(const char *cards, uint8_t stored_id, bool stored_auto);
+uint source_skipped(void);          // cards.ini sections that didn't load
+
+// The active card's name, with the family for EGA ("EGA 350").
+const char *source_label(void);
+const char *source_card_name(uint8_t id);   // "?" if no card has it
 
 uint source_count(void);
 const source_mode_t *source_get(uint i);
@@ -39,11 +46,17 @@ uint source_active_index(void);
 void source_select(uint i);
 void source_store(uint i);          // as source_select, without the reboot
 
+// Card i, family fam, without a reboot: only when it is the same source at the
+// same sysclk as the running card (then nothing DVI-side changes). False
+// otherwise, and nothing changes. The caller reconfigures capture and view.
+bool source_switch_live(uint i, uint fam);
+
 // Settings groups (src/settings): each source, with EGA's two families
 // separate, since they need different tuning: 0 MDA16, 1 CGA, 2 C128,
-// 3 EGA 350, 4 EGA 200.
+// 3 EGA 350, 4 EGA 200. Cards of the same source share them.
 #define SOURCE_GROUPS 5
 uint source_group(void);
+uint source_card_groups(uint *out);     // the active card's groups (out[2]), returns how many
 const char *source_group_name(uint g);
 
 // Auto detection (apps/ttl2dvi/detect.c) on/off, in scratch[6]. It survives
@@ -52,8 +65,8 @@ const char *source_group_name(uint g);
 bool source_auto(void);
 void source_set_auto(bool on);
 
-// EGA runs one of two variants (350-line / 200-line families) and follows the
-// card live, without a reboot. Call source_ega_check() after every grab with
+// An EGA card runs one of two variants (350-line / 200-line families) and
+// follows the card live, without a reboot. Call source_ega_check() after every grab with
 // the measured line period: it returns the variant to switch to, or -1.
 // source_ega_select() then updates source_active() in place; the caller must
 // reconfigure capture and view around it.
@@ -64,11 +77,12 @@ void source_ega_select(uint variant);
 // hsync_hz: the frame is from another source or EGA family.
 bool source_line_ok(uint32_t line_cycles);
 
-// Sources whose line rate is within 3% of hsync_hz; EGA's two families are
+// Cards whose line rate is within 3% of hsync_hz; EGA's two families are
 // listed separately (same index, different mode). Returns how many.
 typedef struct {
     uint                 index;     // for source_get() / source_select()
-    const source_mode_t *mode;      // the variant, for EGA
+    uint                 fam;       // the variant, for EGA
+    const source_mode_t *mode;
 } source_cand_t;
 uint source_candidates(uint32_t hsync_hz, source_cand_t *out, uint max);
 

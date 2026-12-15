@@ -208,6 +208,8 @@ static bool wait_vsync(bool level)
 static uint32_t g_pulse;
 static uint g_max_samples = CAPTURE_MAX_SAMPLES;
 
+uint32_t capture_pulse(void) { return g_pulse; }
+
 static bool fit_sampling(void)
 {
     uint32_t pulse;
