@@ -188,6 +188,17 @@ Hold **PREV + NEXT** for 0.5 s to write a report to the microSD card:
 `ttl2dvi/reports/<card>-NNN/` with the console report, a screenshot and a raw
 frame. `report` prints the same report on the console.
 
+A `ttl2dvi/cards.ini` on the microSD card is read at boot over the built-in
+card list (`data/cards.ini`), so a card's clocks and positions can be changed
+without a firmware build. A section that starts with `id =` changes that card
+and only the keys it names:
+
+```
+[ibm-ega]
+id     = 7
+350.bp = 27
+```
+
 ```
    push buttons (each one to GND)              RP2350
    ──────────────────────────────              ──────

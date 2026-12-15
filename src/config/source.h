@@ -27,11 +27,18 @@ typedef struct {
 } source_mode_t;
 
 // Call first in main(), before the overclock. The sources are the cards in
-// cards (data/cards.ini as text); a bad section is skipped. The card and auto
+// cards (data/cards.ini as text), then sd_cards over them (the SD card's
+// ttl2dvi/cards.ini, or NULL); a bad section is skipped. The card and auto
 // flag come from watchdog scratch (set before a warm reboot); after a power
 // cycle, when scratch is empty, from stored_id / stored_auto (the settings flash).
-void source_init(const char *cards, uint8_t stored_id, bool stored_auto);
-uint source_skipped(void);          // cards.ini sections that didn't load
+void source_init(const char *cards, const char *sd_cards, uint8_t stored_id, bool stored_auto);
+uint source_skipped(void);          // built-in cards.ini sections that didn't load
+
+typedef struct {
+    bool read;                      // a file was found
+    uint changed, added, skipped;   // its sections
+} source_sd_t;
+const source_sd_t *source_sd(void);
 
 // The active card's name, with the family for EGA ("EGA 350").
 const char *source_label(void);

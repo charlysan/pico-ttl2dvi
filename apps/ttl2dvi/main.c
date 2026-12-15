@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include "pico/stdlib.h"
 #include "hardware/vreg.h"
 #include "hardware/clocks.h"
@@ -20,10 +21,33 @@
 #include "learn.h"
 #include "tune.h"
 #include "report.h"
+#include "sd.h"
+#include "ff.h"
+
+#define SD_CARDS_MAX 8192u      // bytes; a longer file is ignored
 
 #define BLANK_US 1000000u   // no signal this long: clear the last frame
 
 extern const char data_cards_ini[];     // data/cards.ini, embedded at build time
+
+// The SD card's ttl2dvi/cards.ini as text (malloc'd), or NULL. Read before
+// the overclock: with no card in, the mount fails within a millisecond.
+static char *sd_cards(void)
+{
+    char *text = NULL;
+    FIL f;
+    if (sd_mount() && f_open(&f, REPORT_CARDS_PATH, FA_READ) == FR_OK) {
+        const FSIZE_t n = f_size(&f);
+        UINT got = 0;
+        if (n <= SD_CARDS_MAX && (text = malloc((size_t)n + 1u))) {
+            if (f_read(&f, text, (UINT)n, &got) != FR_OK || got != n) { free(text); text = NULL; }
+            else text[n] = '\0';
+        }
+        f_close(&f);
+    }
+    sd_unmount();
+    return text;
+}
 
 // ENTER + PREV / NEXT held: a countdown over whatever the OSD shows, then a
 // reset / BOOTSEL. Letting go of either cancels it.
@@ -48,7 +72,9 @@ static void combos(uint ev)
 
 int main(void) {
     settings_init();
-    source_init(data_cards_ini, settings_source_id(), settings_auto());
+    char *sd = sd_cards();
+    source_init(data_cards_ini, sd, settings_source_id(), settings_auto());
+    free(sd);
 
     // Overclock; 1.25 V above 256 MHz (CGA 258, EGA 266.4) for margin.
     const uint khz = source_active()->sysclk_khz;

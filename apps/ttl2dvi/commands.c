@@ -11,6 +11,7 @@
 #include "capture.h"
 #include "video.h"
 #include "source.h"
+#include "report.h"
 #include "view.h"
 #include "sigcheck.h"
 #include "detect.h"
@@ -145,6 +146,10 @@ void cmd_source(int argc, char **argv) {
     if (source_skipped())
         printf("  cards.ini: %u section%s skipped (bad key or value, or sysclk out of reach)\n",
                source_skipped(), source_skipped() == 1 ? "" : "s");
+    const source_sd_t *sd = source_sd();
+    if (sd->read)
+        printf("  SD card " REPORT_CARDS_PATH ": %u changed, %u added, %u skipped\n",
+               sd->changed, sd->added, sd->skipped);
 }
 
 void cmd_mode(int argc, char **argv) {
