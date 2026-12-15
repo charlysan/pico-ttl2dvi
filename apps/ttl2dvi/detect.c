@@ -3,12 +3,15 @@
 #include "capture.h"
 #include "sigcheck.h"
 #include "source.h"
+#include "view.h"
+#include "settings.h"
 #include "detect.h"
 
 #define DETECT_TOL_PPM   5000       // measured dot clock vs a candidate's
 #define DETECT_MIN_ALIGN 0.5f       // real matches score 0.8-0.9
 #define NONE_TRIGGER_MS  2000u      // this long without signal: maybe a new card
 #define RETRY_MS         5000u      // after an undecided mismatch
+#define TIE_PPM          200        // closer than this to the best: keep the running card
 
 void detect_run(detect_result_t *r)
 {
@@ -47,6 +50,18 @@ void detect_run(detect_result_t *r)
         if (d < 0) d = -d;
         if (d < best) { best = d; r->pick = i; }
     }
+    // Cards on nearly the same clock (IBM EGA's 200-line family and IBM CGA)
+    // can't be told apart: keep the running one rather than switch.
+    for (uint i = 0; i < r->ncand; i++) {
+        if (r->cand[i].index != source_active_index()) continue;
+        int64_t d = (int64_t)r->m.dot_hz - r->cand[i].mode->dot_hz;
+        if (d < 0) d = -d;
+        if ((d - best) * 1000000 <= (int64_t)TIE_PPM * r->cand[i].mode->dot_hz) {
+            r->pick = i;
+            best = d;
+        }
+        break;
+    }
     r->status = best * 1000000 > (int64_t)DETECT_TOL_PPM * r->cand[r->pick].mode->dot_hz
               ? DETECT_NO_MATCH : DETECT_OK;
 }
@@ -81,10 +96,22 @@ void auto_poll(uint32_t line)
     detect_result_t r;
     detect_run(&r);
     if (r.status != DETECT_OK) return;
-    const uint idx = r.cand[r.pick].index;
-    if (idx == source_active_index()) return;
+    const source_cand_t *c = &r.cand[r.pick];
+    if (c->index == source_active_index()) return;   // EGA families: source_ega_check
 
-    printf("auto: switching to %s (reboot)...\n", source_get(idx)->name);
-    sleep_ms(50);
-    source_select(idx);
+    // Same source on the same sysclk: nothing DVI-side changes.
+    settings_timing_leave();
+    if (source_switch_live(c->index, c->fam)) {
+        printf("auto: switching to %s\n", source_label());
+        capture_reconfigure();
+        view_init();
+        settings_apply_default();
+        return;
+    }
+
+    // Otherwise a reboot. Stored in flash too, so the next power-up starts on
+    // this card without another; the flash write reboots.
+    printf("auto: switching to %s (reboot)...\n", c->mode->name);
+    source_store(c->index);
+    settings_save_source(c->mode->id, true);
 }

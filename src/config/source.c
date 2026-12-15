@@ -1,11 +1,18 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "pico/stdlib.h"
 #include "hardware/watchdog.h"
 #include "hardware/clocks.h"
 #include "source.h"
 
+// Each source's defaults. A card in data/cards.ini starts from these and
+// replaces the clock values (sysclk, hsync, dot, bp, phase) it gives.
+
 // Hercules clone with a 16.000 MHz crystal: 256 MHz = 16 sysclk per pixel.
 static const source_mode_t src_mda16 = {
     .id         = SRC_ID_MDA16,
+    .type       = SRC_ID_MDA16,
     .name       = "MDA16",
     .sysclk_khz = 256000,
     .active_w   = 720,
@@ -23,6 +30,7 @@ static const source_mode_t src_mda16 = {
 // 320-wide modes arrive sampled twice per pixel, so every mode is 640 wide.
 static const source_mode_t src_cga = {
     .id         = SRC_ID_CGA,
+    .type       = SRC_ID_CGA,
     .name       = "CGA",
     .sysclk_khz = 258000,
     .active_w   = 640,
@@ -39,6 +47,7 @@ static const source_mode_t src_cga = {
 // MHz crystal: 256 MHz = 16 sysclk per pixel.
 static const source_mode_t src_c128 = {
     .id         = SRC_ID_C128,
+    .type       = SRC_ID_C128,
     .name       = "C128",
     .sysclk_khz = 256000,
     .active_w   = 640,
@@ -56,6 +65,7 @@ static const source_mode_t src_c128 = {
 // per pixel, so at one sample per pixel the first slip lands past pixel 640.
 static const source_mode_t ega_v350 = {
     .id         = SRC_ID_EGA,
+    .type       = SRC_ID_EGA,
     .name       = "EGA",
     .sysclk_khz = 266400,
     .active_w   = 640,
@@ -75,6 +85,7 @@ static const source_mode_t ega_v350 = {
 // family, which is what lets the two switch live.
 static const source_mode_t ega_v200 = {
     .id         = SRC_ID_EGA,
+    .type       = SRC_ID_EGA,
     .name       = "EGA",
     .sysclk_khz = 266400,
     .active_w   = 640,
@@ -87,20 +98,168 @@ static const source_mode_t ega_v200 = {
     .hsync_hz   = 15809,
 };
 
-static const source_mode_t *const ega_variants[] = { &ega_v350, &ega_v200 };
-#define EGA_VARIANTS (sizeof ega_variants / sizeof ega_variants[0])
-
-// The live EGA entry: a copy of the running variant.
-static source_mode_t s_ega;
-static uint s_ega_var;
-
-static const source_mode_t *const sources[] = {
-    &src_mda16,
-    &src_cga,
-    &src_c128,
-    &s_ega,
+static const struct {
+    const char          *key;       // `source =` in cards.ini
+    uint                 nfam;
+    const source_mode_t *fam[2];
+    const char          *pre[2];    // key prefix per family
+} kinds[] = {
+    { "mda16", 1, { &src_mda16 },           { "" } },
+    { "cga",   1, { &src_cga },             { "" } },
+    { "c128",  1, { &src_c128 },            { "" } },
+    { "ega",   2, { &ega_v350, &ega_v200 }, { "350.", "200." } },
 };
-#define SOURCE_COUNT (sizeof sources / sizeof sources[0])
+#define KINDS (sizeof kinds / sizeof kinds[0])
+
+#define CARD_MAX  16
+#define NAME_MAX  16
+
+typedef struct {
+    uint          kind;
+    uint          nfam;
+    source_mode_t fam[2];
+    char          name[NAME_MAX];
+} card_t;
+
+static card_t s_cards[CARD_MAX];
+static uint   s_ncards, s_skipped;
+
+// The running card, as a copy of its running family.
+static source_mode_t s_live;
+static uint          s_fam;
+static uint          g_active = 0;
+
+// --- cards.ini ---
+
+static const char *skip_space(const char *p) { while (*p == ' ' || *p == '\t') p++; return p; }
+
+// The line at p as a NUL-terminated copy without comment and trailing space.
+static const char *read_line(const char *p, char *buf, size_t size)
+{
+    size_t n = 0;
+    p = skip_space(p);
+    while (*p && *p != '\n') {
+        if (*p == '#') { while (*p && *p != '\n') p++; break; }
+        if (n + 1 < size) buf[n++] = *p;
+        p++;
+    }
+    while (n && (buf[n - 1] == ' ' || buf[n - 1] == '\t' || buf[n - 1] == '\r')) n--;
+    buf[n] = '\0';
+    return *p ? p + 1 : p;
+}
+
+static bool to_uint(const char *v, uint *out)
+{
+    char *end;
+    const unsigned long x = strtoul(v, &end, 10);
+    if (end == v || *end) return false;
+    *out = (uint)x;
+    return true;
+}
+
+// One `key = value` of card c. False if the key or value is wrong.
+static bool set_key(card_t *c, const char *k, const char *v)
+{
+    uint x;
+    if (!strcmp(k, "source")) {
+        for (uint i = 0; i < KINDS; i++) {
+            if (strcmp(v, kinds[i].key)) continue;
+            c->kind = i;
+            c->nfam = kinds[i].nfam;
+            for (uint f = 0; f < c->nfam; f++) c->fam[f] = *kinds[i].fam[f];
+            return true;
+        }
+        return false;
+    }
+    if (!c->nfam) return false;                 // `source` comes first
+    if (!strcmp(k, "name")) {
+        snprintf(c->name, sizeof c->name, "%s", v);
+        return true;
+    }
+    if (!to_uint(v, &x)) return false;
+    if (!strcmp(k, "id")) {
+        if (!x || x > 255u) return false;
+        for (uint f = 0; f < c->nfam; f++) c->fam[f].id = (uint8_t)x;
+        return true;
+    }
+    if (!strcmp(k, "sysclk")) {
+        for (uint f = 0; f < c->nfam; f++) c->fam[f].sysclk_khz = x;
+        return true;
+    }
+    for (uint f = 0; f < c->nfam; f++) {
+        const char *pre = kinds[c->kind].pre[f];
+        const size_t n = strlen(pre);
+        if (strncmp(k, pre, n)) continue;
+        const char *f_key = k + n;
+        source_mode_t *m = &c->fam[f];
+        if      (!strcmp(f_key, "hsync")) m->hsync_hz  = x;
+        else if (!strcmp(f_key, "dot"))   m->dot_hz    = x;
+        else if (!strcmp(f_key, "bp"))    m->def_bp    = (int)x;
+        else if (!strcmp(f_key, "phase")) m->def_phase = (int)x;
+        else return false;
+        return true;
+    }
+    return false;
+}
+
+// A finished section: kept if it is complete and its sysclk is reachable.
+static void add_card(card_t *c, bool ok)
+{
+    uint vco, pd1, pd2;
+    ok = ok && c->nfam && check_sys_clock_khz(c->fam[0].sysclk_khz, &vco, &pd1, &pd2);
+    for (uint i = 0; ok && i < s_ncards; i++)
+        if (s_cards[i].fam[0].id == c->fam[0].id) ok = false;
+    if (!ok || s_ncards == CARD_MAX) { s_skipped++; return; }
+    if (!c->name[0]) snprintf(c->name, sizeof c->name, "%s", kinds[c->kind].fam[0]->name);
+    s_cards[s_ncards] = *c;
+    card_t *d = &s_cards[s_ncards++];
+    for (uint f = 0; f < d->nfam; f++) d->fam[f].name = d->name;
+}
+
+static void load_cards(const char *text)
+{
+    char line[96];
+    card_t c;
+    bool open = false, ok = false;
+    for (const char *p = text; p && *p; ) {
+        p = read_line(p, line, sizeof line);
+        if (!line[0]) continue;
+        if (line[0] == '[') {
+            if (open) add_card(&c, ok);
+            memset(&c, 0, sizeof c);
+            open = ok = true;
+            continue;
+        }
+        char *eq = strchr(line, '=');
+        if (!open) continue;
+        if (!eq) { ok = false; continue; }
+        char *k = line, *v = (char *)skip_space(eq + 1);
+        char *e = eq;
+        while (e > k && (e[-1] == ' ' || e[-1] == '\t')) e--;
+        *e = '\0';
+        if (!set_key(&c, k, v)) ok = false;
+    }
+    if (open) add_card(&c, ok);
+
+    // No usable file: each source with its defaults.
+    if (!s_ncards)
+        for (uint i = 0; i < KINDS; i++) {
+            card_t *d = &s_cards[s_ncards++];
+            memset(d, 0, sizeof *d);
+            d->kind = i;
+            d->nfam = kinds[i].nfam;
+            for (uint f = 0; f < d->nfam; f++) d->fam[f] = *kinds[i].fam[f];
+            snprintf(d->name, sizeof d->name, "%s", kinds[i].fam[0]->name);
+            for (uint f = 0; f < d->nfam; f++) d->fam[f].name = d->name;
+        }
+}
+
+static void use_card(uint i, uint fam)
+{
+    g_active = i;
+    s_fam    = fam < s_cards[i].nfam ? fam : 0;
+    s_live   = s_cards[i].fam[s_fam];
+}
 
 #define SRC_SCRATCH 5
 #define SRC_MAGIC   0x5c7a01u
@@ -111,25 +270,46 @@ static const source_mode_t *const sources[] = {
 #define AUTO_ON      0xa0707a01u
 #define AUTO_OFF     0xa0707a00u
 
-static uint g_active = 0;
-
-void source_init(uint8_t stored_id, bool stored_auto)
+void source_init(const char *cards, uint8_t stored_id, bool stored_auto)
 {
-    s_ega = *ega_variants[0];
+    load_cards(cards);
 
     uint32_t sel = watchdog_hw->scratch[SRC_SCRATCH];
     const uint8_t id = (sel >> 8) == SRC_MAGIC ? (uint8_t)(sel & 0xffu) : stored_id;
-    for (uint i = 0; i < SOURCE_COUNT; i++)
-        if (sources[i]->id == id) g_active = i;
+    uint act = 0;
+    for (uint i = 0; i < s_ncards; i++)
+        if (s_cards[i].fam[0].id == id) act = i;
+    use_card(act, 0);
 
     const uint32_t a = watchdog_hw->scratch[AUTO_SCRATCH];
     if (a != AUTO_ON && a != AUTO_OFF) source_set_auto(stored_auto);
 }
 
-uint source_count(void)                   { return SOURCE_COUNT; }
-const source_mode_t *source_get(uint i)   { return i < SOURCE_COUNT ? sources[i] : NULL; }
-const source_mode_t *source_active(void)  { return sources[g_active]; }
+uint source_skipped(void)                 { return s_skipped; }
+uint source_count(void)                   { return s_ncards; }
+const source_mode_t *source_active(void)  { return &s_live; }
 uint source_active_index(void)            { return g_active; }
+
+const source_mode_t *source_get(uint i)
+{
+    return i == g_active ? &s_live : i < s_ncards ? &s_cards[i].fam[0] : NULL;
+}
+
+const char *source_label(void)
+{
+    static char text[NAME_MAX + 8];
+    const card_t *c = &s_cards[g_active];
+    if (c->nfam < 2) return c->name;
+    snprintf(text, sizeof text, "%s %.3s", c->name, kinds[c->kind].pre[s_fam]);
+    return text;
+}
+
+const char *source_card_name(uint8_t id)
+{
+    for (uint i = 0; i < s_ncards; i++)
+        if (s_cards[i].fam[0].id == id) return s_cards[i].name;
+    return "?";
+}
 
 bool source_auto(void) { return watchdog_hw->scratch[AUTO_SCRATCH] == AUTO_ON; }
 
@@ -140,16 +320,26 @@ void source_set_auto(bool on)
 
 void source_store(uint i)
 {
-    if (i >= SOURCE_COUNT) return;
-    watchdog_hw->scratch[SRC_SCRATCH] = (SRC_MAGIC << 8) | sources[i]->id;
+    if (i >= s_ncards) return;
+    watchdog_hw->scratch[SRC_SCRATCH] = (SRC_MAGIC << 8) | s_cards[i].fam[0].id;
 }
 
 void source_select(uint i)
 {
-    if (i >= SOURCE_COUNT) return;
+    if (i >= s_ncards) return;
     source_store(i);
     watchdog_reboot(0, 0, 50);
     while (true) tight_loop_contents();
+}
+
+bool source_switch_live(uint i, uint fam)
+{
+    if (i >= s_ncards || fam >= s_cards[i].nfam) return false;
+    const source_mode_t *m = &s_cards[i].fam[fam];
+    if (m->type != s_live.type || m->sysclk_khz != s_live.sysclk_khz) return false;
+    source_store(i);
+    use_card(i, fam);
+    return true;
 }
 
 // A mode change produces a few frames of nonsense, so a new rate must hold for
@@ -166,8 +356,7 @@ static bool rate_matches(uint32_t line_cycles, uint32_t want)
 
 bool source_line_ok(uint32_t line_cycles)
 {
-    const uint32_t want = sources[g_active]->hsync_hz;
-    return !want || rate_matches(line_cycles, want);
+    return !s_live.hsync_hz || rate_matches(line_cycles, s_live.hsync_hz);
 }
 
 int source_ega_check(uint32_t line_cycles)
@@ -175,12 +364,13 @@ int source_ega_check(uint32_t line_cycles)
     static int  cand = -1;
     static uint run;
 
-    if (sources[g_active] != &s_ega || !line_cycles) return -1;
+    const card_t *c = &s_cards[g_active];
+    if (c->nfam < 2 || !line_cycles) return -1;
 
     int match = -1;
-    for (uint i = 0; i < EGA_VARIANTS; i++)
-        if (rate_matches(line_cycles, ega_variants[i]->hsync_hz)) match = (int)i;
-    if (match < 0 || match == (int)s_ega_var) { run = 0; return -1; }
+    for (uint i = 0; i < c->nfam; i++)
+        if (rate_matches(line_cycles, c->fam[i].hsync_hz)) match = (int)i;
+    if (match < 0 || match == (int)s_fam) { run = 0; return -1; }
 
     if (match != cand) { cand = match; run = 0; }
     if (++run < EGA_DEBOUNCE) return -1;
@@ -190,15 +380,30 @@ int source_ega_check(uint32_t line_cycles)
 
 void source_ega_select(uint variant)
 {
-    if (variant >= EGA_VARIANTS) return;
-    s_ega = *ega_variants[variant];
-    s_ega_var = variant;
+    if (variant < s_cards[g_active].nfam) use_card(g_active, variant);
 }
 
 // Settings groups: one per source, EGA split by family (variant order: 350, 200).
 uint source_group(void)
 {
-    return sources[g_active] == &s_ega ? g_active + s_ega_var : g_active;
+    switch (s_live.type) {
+    case SRC_ID_MDA16: return 0;
+    case SRC_ID_CGA:   return 1;
+    case SRC_ID_C128:  return 2;
+    default:           return 3 + s_fam;
+    }
+}
+
+// The active card's groups, one per family: EGA's two, one for the rest.
+uint source_card_groups(uint *out)
+{
+    if (s_live.type == SRC_ID_MDA16 || s_live.type == SRC_ID_CGA || s_live.type == SRC_ID_C128) {
+        out[0] = source_group();
+        return 1;
+    }
+    const uint n = s_cards[g_active].nfam;
+    for (uint f = 0; f < n; f++) out[f] = 3 + f;
+    return n;
 }
 
 const char *source_group_name(uint g)
@@ -207,21 +412,18 @@ const char *source_group_name(uint g)
     return g < SOURCE_GROUPS ? names[g] : "?";
 }
 
-// Every source (each EGA variant separately) whose line rate is within 3%.
+// Every card (each EGA variant separately) whose line rate is within 3%.
 #define CAND_TOL_PCT 3u
 
 uint source_candidates(uint32_t hsync_hz, source_cand_t *out, uint max)
 {
     uint n = 0;
-    for (uint i = 0; i < SOURCE_COUNT; i++) {
-        const bool ega = sources[i] == &s_ega;
-        const uint k = ega ? EGA_VARIANTS : 1u;
-        for (uint v = 0; v < k && n < max; v++) {
-            const source_mode_t *m = ega ? ega_variants[v] : sources[i];
+    for (uint i = 0; i < s_ncards; i++)
+        for (uint v = 0; v < s_cards[i].nfam && n < max; v++) {
+            const source_mode_t *m = &s_cards[i].fam[v];
             const uint32_t tol = m->hsync_hz * CAND_TOL_PCT / 100u;
             if (hsync_hz + tol >= m->hsync_hz && hsync_hz <= m->hsync_hz + tol)
-                out[n++] = (source_cand_t){ i, m };
+                out[n++] = (source_cand_t){ i, v, m };
         }
-    }
     return n;
 }

@@ -34,6 +34,9 @@ uint video_lines(void);             // display lines (the mode's v_active_lines)
 // n * rep lines from first, black elsewhere. rep is the vertical scale.
 void video_set_vmap(uint first, uint rep, uint n);
 
+// What display line y shows: its stored row, or a row of zeros (black).
+const uint32_t *video_display_row(uint y);
+
 // Scanlines: when rows repeat (rep > 1), the last repeat of each is black.
 // Live, no reboot.
 void video_set_scanlines(bool on);

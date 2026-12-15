@@ -184,6 +184,10 @@ box can be tuned without a computer. Both are optional.
 Hold **ENTER + PREV** for 2 s to reset, **ENTER + NEXT** for 2 s to reboot into
 USB BOOTSEL (for a UF2). The screen counts down; let go to cancel.
 
+Hold **PREV + NEXT** for 0.5 s to write a report to the microSD card:
+`ttl2dvi/reports/<card>-NNN/` with the console report, a screenshot and a raw
+frame. `report` prints the same report on the console.
+
 ```
    push buttons (each one to GND)              RP2350
    ──────────────────────────────              ──────
@@ -324,7 +328,7 @@ hpos / vpos          display position
 vscale [1..4]        vertical scale
 scanlines on|off|switch  blank every other line (vscale >= 2)
 mdalevels            MDA grey levels
-slots                saved settings for this source
+slots                saved settings for this source, with positions per mode timing
 save / load / clear  settings slots in flash (8 per source)
 default [n|off]      slot applied at boot
 detect / measure     which source auto would pick / measure the dot clock
@@ -333,6 +337,8 @@ osd ...              on-screen display; osd live toggles live measurements
 ir on|off / ir map   print IR remote codes / list the loaded key map
 reboot / bootsel     reboot / reboot into USB BOOTSEL (for a UF2)
 capture / fastcap    dump a frame over USB (tools/grab.py, tools/autotune.py)
+report [sd|shot]     everything a bug report needs; sd: to the microSD card;
+                     shot: just a screenshot to the card
 dvi_test             on-screen test pattern
 ```
 

@@ -19,8 +19,11 @@
 #include "remote.h"
 #include "learn.h"
 #include "tune.h"
+#include "report.h"
 
 #define BLANK_US 1000000u   // no signal this long: clear the last frame
+
+extern const char data_cards_ini[];     // data/cards.ini, embedded at build time
 
 // ENTER + PREV / NEXT held: a countdown over whatever the OSD shows, then a
 // reset / BOOTSEL. Letting go of either cancels it.
@@ -45,7 +48,7 @@ static void combos(uint ev)
 
 int main(void) {
     settings_init();
-    source_init(settings_source_id(), settings_auto());
+    source_init(data_cards_ini, settings_source_id(), settings_auto());
 
     // Overclock; 1.25 V above 256 MHz (CGA 258, EGA 266.4) for margin.
     const uint khz = source_active()->sysclk_khz;
@@ -89,6 +92,7 @@ int main(void) {
     console_register("osd_print", cmd_osd_print, "show text on screen for 5 s: osd_print <text>");
     console_register("ir", cmd_ir, "IR remote: ir on|off (print codes), ir map");
     console_register("capture", cmd_capture, "capture a frame");
+    console_register("report", cmd_report, "everything a bug report needs: report [sd|shot] (to the SD card)");
     console_register("bp", cmd_bp, "back porch");
     console_register("dotclock", cmd_dotclock, "dot clock in MHz, or default");
     console_register("phase", cmd_phase, "sampling phase, sysclk steps within a pixel");
@@ -122,12 +126,16 @@ int main(void) {
 
             // A frame from another source or EGA family is not rendered: the
             // last good frame stays on screen.
-            if (source_line_ok(line)) view_render();
+            if (source_line_ok(line)) {
+                settings_timing_poll(line, capture_pulse());
+                view_render();
+            }
 
             // EGA follows the card between its two scan-rate families live:
             // same sysclk and raster, so only core0 changes.
             int v = source_ega_check(line);
             if (v >= 0) {
+                settings_timing_leave();
                 source_ega_select((uint)v);
                 capture_reconfigure();
                 view_init();
@@ -141,6 +149,7 @@ int main(void) {
 
         const uint btn = buttons_poll();
         combos(btn);
+        if (btn & EV_REPORT) report_sd();     // UP + DOWN
         const uint ev = (btn & EV_NAV) | remote_poll();
         if (learn_active())     learn_poll(ev);
         else if (tune_active()) tune_poll(ev);
