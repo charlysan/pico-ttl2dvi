@@ -89,6 +89,8 @@ void cmd_status(int argc, char **argv) {
 // One line, space-separated key=value, for tools polling the device. Only
 // values already known: HSYNC/VSYNC come from the signal check, so it never
 // waits for a sync measurement.
+static const char *const lock_names[] = { "card", "start", "end" };
+
 void cmd_state(int argc, char **argv) {
     (void)argc; (void)argv;
     static const char *const sig[] = { "none", "unstable", "stable" };
@@ -98,14 +100,15 @@ void cmd_state(int argc, char **argv) {
     const uint32_t hs = live ? si.hsync_hz : 0, vs = live ? si.vsync_mhz : 0;
     printf("state src=%u grp=%u auto=%u mode=%u hs=%lu vs=%lu.%02lu sig=%s bits=%u os=%u"
            " bp=%d phase=%d pxcyc=%u dot=%u vscale=%u vpos=%d hpos=%d scan=%u lvl=%u,%u"
-           " def=%d\n",
+           " def=%d lock=%s lockset=%s\n",
            source_active_index(), source_group(), source_auto() ? 1u : 0u,
            video_mode_current(), (unsigned long)hs,
            (unsigned long)(vs / 1000u), (unsigned long)(vs % 1000u / 10u), sig[si.state],
            source_active()->data_bits, capture_oversample(), capture_get_bp(),
            capture_get_phase(), capture_px_cyc(), capture_dot_hz(), view_get_vscale(),
            view_get_vpos(), view_get_hpos(), video_get_scanlines() ? 1u : 0u,
-           view_get_mda_normal(), view_get_mda_bright(), settings_default());
+           view_get_mda_normal(), view_get_mda_bright(), settings_default(),
+           capture_get_lock() ? "end" : "start", lock_names[capture_get_lock_set()]);
 }
 
 void cmd_source(int argc, char **argv) {
@@ -464,6 +467,17 @@ void cmd_phase(int argc, char **argv) {
         osd_knob("phase %d/%u", capture_get_phase(), capture_px_cyc());
     }
     printf("phase = %d/%u px\n", capture_get_phase(), capture_px_cyc());
+}
+
+void cmd_lock(int argc, char **argv) {
+    if (argc >= 2) {
+        uint i = 0;
+        while (i < 3 && strcmp(argv[1], lock_names[i])) i++;
+        if (i == 3) { printf("usage: lock [card|start|end]\n"); return; }
+        capture_set_lock((capture_lock_t)i);
+    }
+    printf("lock = %s, %s in use (not saved; card = cards.ini `lock`)\n",
+           lock_names[capture_get_lock_set()], capture_get_lock() ? "end" : "start");
 }
 
 void cmd_test(int argc, char **argv) {

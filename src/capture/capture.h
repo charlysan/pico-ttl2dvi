@@ -26,6 +26,13 @@ uint capture_sample_cyc(void);                   // sysclk per sample
 uint32_t capture_spp(void);                      // samples per pixel, 16.16
 uint32_t capture_line_cycles(void);              // last measured line, sysclk
 uint32_t capture_pulse(void);                    // HSYNC pulse the window is placed with, sysclk
+// Lock each line on the HSYNC pulse end (falling edge) instead of its start.
+// CARD follows each family's lock_end; START/END force one edge on
+// every family until reboot. Live, not saved.
+typedef enum { CAPTURE_LOCK_CARD, CAPTURE_LOCK_START, CAPTURE_LOCK_END } capture_lock_t;
+void capture_set_lock(capture_lock_t set);
+capture_lock_t capture_get_lock_set(void);
+bool capture_get_lock(void);                     // the edge in use: true = end
 uint32_t capture_frames(void);                   // frames grabbed since boot
 void capture_lines_range(uint *lo, uint *hi);    // frame heights since the last call
 bool capture_grab(void); // true = got a frame, false = no sync

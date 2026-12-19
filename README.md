@@ -334,6 +334,7 @@ source auto on|off   automatic source detection (stored in flash)
 mode [n]             DVI output raster (reboots)
 status / state       signal and settings; state prints one line for tools
 bp / phase           capture framing: sampling window, sub-pixel sampling instant
+lock card|start|end  lock lines on the HSYNC pulse start or end (not saved)
 dotclock [MHz]       card dot clock, or default
 hpos / vpos          display position
 vscale [1..4]        vertical scale

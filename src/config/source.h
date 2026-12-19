@@ -21,6 +21,7 @@ typedef struct {
     uint        dot_hz;      // pixel clock
     int         def_bp;
     int         def_phase;
+    bool        lock_end;    // sampler locks the HSYNC pulse end, not its start
     uint        def_vscale;  // display lines per source line
     uint        hsync_hz;    // expected line rate: detection, and frames at
                              // another rate aren't rendered

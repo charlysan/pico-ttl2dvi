@@ -177,6 +177,15 @@ static bool set_key(card_t *c, const char *k, const char *v)
         snprintf(c->name, sizeof c->name, "%s", v);
         return true;
     }
+    for (uint f = 0; f < c->nfam; f++) {
+        const char *pre = kinds[c->kind].pre[f];
+        const size_t n = strlen(pre);
+        if (strncmp(k, pre, n) || strcmp(k + n, "lock")) continue;
+        if      (!strcmp(v, "start")) c->fam[f].lock_end = false;
+        else if (!strcmp(v, "end"))   c->fam[f].lock_end = true;
+        else return false;
+        return true;
+    }
     if (!to_uint(v, &x)) return false;
     if (!strcmp(k, "id")) {
         if (!x || x > 255u) return false;

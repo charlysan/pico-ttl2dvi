@@ -122,6 +122,7 @@ int main(void) {
     console_register("bp", cmd_bp, "back porch");
     console_register("dotclock", cmd_dotclock, "dot clock in MHz, or default");
     console_register("phase", cmd_phase, "sampling phase, sysclk steps within a pixel");
+    console_register("lock", cmd_lock, "lock lines on the HSYNC pulse start or end: card|start|end");
     console_register("detect", cmd_detect, "which source auto detection would pick");
     console_register("measure", cmd_measure, "measure the dot clock from pixel edges: measure [skip lines]");
     console_register("tune", cmd_tune, "measure dot clock and pick phase: tune [apply]");
