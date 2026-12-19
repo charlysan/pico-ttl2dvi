@@ -30,6 +30,7 @@ void cmd_default(int argc, char **argv);
 void cmd_capture(int argc, char **argv);
 void cmd_bp(int argc, char **argv);
 void cmd_phase(int argc, char **argv);
+void cmd_lock(int argc, char **argv);
 void cmd_test(int argc, char **argv);
 
 // --- system --- (reboot / USB BOOTSEL; neither returns)

@@ -123,6 +123,7 @@ typedef struct {
 
 static card_t s_cards[CARD_MAX];
 static uint   s_ncards, s_skipped;
+static source_sd_t s_sd;
 
 // The running card, as a copy of its running family.
 static source_mode_t s_live;
@@ -176,6 +177,15 @@ static bool set_key(card_t *c, const char *k, const char *v)
         snprintf(c->name, sizeof c->name, "%s", v);
         return true;
     }
+    for (uint f = 0; f < c->nfam; f++) {
+        const char *pre = kinds[c->kind].pre[f];
+        const size_t n = strlen(pre);
+        if (strncmp(k, pre, n) || strcmp(k + n, "lock")) continue;
+        if      (!strcmp(v, "start")) c->fam[f].lock_end = false;
+        else if (!strcmp(v, "end"))   c->fam[f].lock_end = true;
+        else return false;
+        return true;
+    }
     if (!to_uint(v, &x)) return false;
     if (!strcmp(k, "id")) {
         if (!x || x > 255u) return false;
@@ -202,32 +212,46 @@ static bool set_key(card_t *c, const char *k, const char *v)
     return false;
 }
 
+static int find_card(uint id)
+{
+    for (uint i = 0; i < s_ncards; i++)
+        if (s_cards[i].fam[0].id == id) return (int)i;
+    return -1;
+}
+
 // A finished section: kept if it is complete and its sysclk is reachable.
-static void add_card(card_t *c, bool ok)
+// From the SD card (sd), one whose id is already a card's takes its place.
+static void add_card(card_t *c, bool ok, bool sd, bool change)
 {
     uint vco, pd1, pd2;
     ok = ok && c->nfam && check_sys_clock_khz(c->fam[0].sysclk_khz, &vco, &pd1, &pd2);
-    for (uint i = 0; ok && i < s_ncards; i++)
-        if (s_cards[i].fam[0].id == c->fam[0].id) ok = false;
-    if (!ok || s_ncards == CARD_MAX) { s_skipped++; return; }
+    const int at = ok ? find_card(c->fam[0].id) : -1;
+    if (at >= 0 && !sd) ok = false;
+    if (ok && at < 0 && s_ncards == CARD_MAX) ok = false;
+    if (!ok) { if (sd) s_sd.skipped++; else s_skipped++; return; }
     if (!c->name[0]) snprintf(c->name, sizeof c->name, "%s", kinds[c->kind].fam[0]->name);
-    s_cards[s_ncards] = *c;
-    card_t *d = &s_cards[s_ncards++];
+    card_t *d = &s_cards[at >= 0 ? (uint)at : s_ncards++];
+    *d = *c;
     for (uint f = 0; f < d->nfam; f++) d->fam[f].name = d->name;
+    if (sd) { if (at >= 0 || change) s_sd.changed++; else s_sd.added++; }
 }
 
-static void load_cards(const char *text)
+// sd: the SD card's file, over the built-in cards. A section that starts with
+// `id =` changes that card, keeping what it doesn't name; one that starts
+// with `source =` is a whole card, new or in place of the one with its id.
+static void load_cards(const char *text, bool sd)
 {
     char line[96];
     card_t c;
-    bool open = false, ok = false;
+    bool open = false, ok = false, change = false;
     for (const char *p = text; p && *p; ) {
         p = read_line(p, line, sizeof line);
         if (!line[0]) continue;
         if (line[0] == '[') {
-            if (open) add_card(&c, ok);
+            if (open) add_card(&c, ok, sd, change);
             memset(&c, 0, sizeof c);
             open = ok = true;
+            change = false;
             continue;
         }
         char *eq = strchr(line, '=');
@@ -237,11 +261,30 @@ static void load_cards(const char *text)
         char *e = eq;
         while (e > k && (e[-1] == ' ' || e[-1] == '\t')) e--;
         *e = '\0';
+        uint x;
+        if (sd && !c.nfam && !strcmp(k, "id")) {
+            const int at = to_uint(v, &x) ? find_card(x) : -1;
+            if (at < 0) { ok = false; continue; }
+            c = s_cards[at];
+            change = true;
+            continue;
+        }
+        if (change && !strcmp(k, "source")) {
+            if (strcmp(v, kinds[c.kind].key)) ok = false;
+            continue;
+        }
+        if (change && !strcmp(k, "id")) {
+            if (!to_uint(v, &x) || x != c.fam[0].id) ok = false;
+            continue;
+        }
         if (!set_key(&c, k, v)) ok = false;
     }
-    if (open) add_card(&c, ok);
+    if (open) add_card(&c, ok, sd, change);
+}
 
-    // No usable file: each source with its defaults.
+// No usable file: each source with its defaults.
+static void load_defaults(void)
+{
     if (!s_ncards)
         for (uint i = 0; i < KINDS; i++) {
             card_t *d = &s_cards[s_ncards++];
@@ -270,9 +313,14 @@ static void use_card(uint i, uint fam)
 #define AUTO_ON      0xa0707a01u
 #define AUTO_OFF     0xa0707a00u
 
-void source_init(const char *cards, uint8_t stored_id, bool stored_auto)
+void source_init(const char *cards, const char *sd_cards, uint8_t stored_id, bool stored_auto)
 {
-    load_cards(cards);
+    load_cards(cards, false);
+    if (sd_cards) {
+        s_sd.read = true;
+        load_cards(sd_cards, true);
+    }
+    load_defaults();
 
     uint32_t sel = watchdog_hw->scratch[SRC_SCRATCH];
     const uint8_t id = (sel >> 8) == SRC_MAGIC ? (uint8_t)(sel & 0xffu) : stored_id;
@@ -286,6 +334,7 @@ void source_init(const char *cards, uint8_t stored_id, bool stored_auto)
 }
 
 uint source_skipped(void)                 { return s_skipped; }
+const source_sd_t *source_sd(void)        { return &s_sd; }
 uint source_count(void)                   { return s_ncards; }
 const source_mode_t *source_active(void)  { return &s_live; }
 uint source_active_index(void)            { return g_active; }

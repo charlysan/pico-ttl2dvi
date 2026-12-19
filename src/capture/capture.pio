@@ -13,7 +13,8 @@
     pull block              ; pull delay from FIFO
 
 .wrap_target
-    wait 0 gpio 27
+public lock:
+    wait 0 gpio 27          ; patched: wait 1 / wait 0 locks the falling edge
     wait 1 gpio 27          ; wait for HSYNC rising edge
 
     mov x, osr

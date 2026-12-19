@@ -75,11 +75,20 @@ static void dot_default(void)
     osd_knob("dotclock %u.%04u (default)", d / 1000000u, (d / 100u) % 10000u);
 }
 
+static int  get_lock(void)  { return (int)capture_get_lock_set(); }
+static void set_lock(int v) { capture_set_lock((capture_lock_t)(v < 0 ? 0 : (v > 2 ? 2 : v))); }
+static void fmt_lock(char *s, size_t n, int v)
+{
+    static const char *const names[] = { "card", "start", "end" };
+    snprintf(s, n, "%s", names[v]);
+}
+
 static const item_t sampling[] = {
     { "Phase",       ITEM_KNOB, .get = capture_get_phase, .set = capture_set_phase, .fmt = fmt_phase },
     { "Back porch",  ITEM_KNOB, .get = capture_get_bp,    .set = capture_set_bp },
     { "Dot clock",   ITEM_KNOB, .get = get_dot,           .set = set_dot, .fmt = fmt_dot },
     { "Dot default", ITEM_ACTION, .run = dot_default },
+    { "Lock",        ITEM_KNOB, .get = get_lock,          .set = set_lock, .fmt = fmt_lock },
     { "Auto tune",   ITEM_ACTION, .run = tune_start },
 };
 

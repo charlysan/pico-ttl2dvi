@@ -33,6 +33,9 @@ static uint32_t g_frames;
 static uint g_lines_lo = ~0u, g_lines_hi;
 static uint g_bp;
 static uint g_phase;
+static bool g_lock_end;
+static capture_lock_t g_lock_set;   // CARD: each family's lock_end
+static uint32_t g_delay_rise;             // window start after the rising edge, sysclk
 static int dma_chan;
 static uint32_t rawbuf[RAW_WORDS];
 
@@ -84,6 +87,32 @@ static void patch_sample_loop(void)
     pio->instr_mem[at + 1] = pio_encode_jmp_x_dec(at)
                            | pio_encode_delay(g_cyc / 2 - 1);
 }
+
+// The two waits that lock each line: rising edge (wait 0, wait 1) or falling
+// edge (wait 1, wait 0), the pulse end of an active-high HSYNC.
+static void patch_lock(void)
+{
+    const uint at = prog_off + capture_offset_lock;
+    pio->instr_mem[at]     = pio_encode_wait_gpio(g_lock_end, PIN_HSYNC);
+    pio->instr_mem[at + 1] = pio_encode_wait_gpio(!g_lock_end, PIN_HSYNC);
+}
+
+static bool lock_end_for(const source_mode_t *src)
+{
+    return g_lock_set == CAPTURE_LOCK_CARD ? src->lock_end : g_lock_set == CAPTURE_LOCK_END;
+}
+
+void capture_set_lock(capture_lock_t set)
+{
+    capture_hold();
+    pio_sm_clear_fifos(pio, sm);
+    g_lock_set = set;
+    g_lock_end = lock_end_for(source_active());
+    patch_lock();
+}
+
+capture_lock_t capture_get_lock_set(void) { return g_lock_set; }
+bool capture_get_lock(void)               { return g_lock_end; }
 
 // px_cyc: whole-pixel unit for bp and phase. cyc: the sample period the loop
 // can hit exactly. spp from the unrounded ratio, so the view tracks the true
@@ -153,7 +182,9 @@ static void apply_source(void)
     derive_rate(src->dot_hz);
     g_bp       = (uint)src->def_bp;
     g_phase    = (uint)src->def_phase;
+    g_lock_end = lock_end_for(src);
     patch_sample_loop();
+    patch_lock();
 }
 
 void capture_reconfigure(void)
@@ -228,13 +259,21 @@ static bool fit_sampling(void)
     // Whole pixels after the pulse. Remainder pulse%g_px_cyc is phase
     uint32_t delay_cyc = (g_pulse / g_px_cyc + g_bp) * g_px_cyc;
 
-    // The window must fit inside the line, or the sampler runs past the next HSYNC.
-    if (delay_cyc + relock + g_cyc * g_spw >= line) return false;
-    g_delay = delay_cyc + g_phase;                    // sysclk
+    // Locked on the pulse end, the same instant counted from there: bp and
+    // phase mean the same either way, and the window may run through the next
+    // pulse, up to its end.
+    const uint32_t edge = g_lock_end ? g_pulse : 0;
+    if (delay_cyc + g_phase < edge) delay_cyc = edge - g_phase;
+    const int32_t from = (int32_t)delay_cyc - (int32_t)edge;   // >= -phase
 
-    // Up to the end of the line, but no further than the active picture plus a
-    // margin: the front porch is not worth rawbuf.
-    uint32_t samples = (line - delay_cyc - relock) / g_cyc;
+    // The window must fit before the next locked edge, or the sampler misses it.
+    if (from + (int32_t)(relock + g_cyc * g_spw) >= (int32_t)line) return false;
+    g_delay      = (uint32_t)(from + (int32_t)g_phase);       // sysclk, after the locked edge
+    g_delay_rise = delay_cyc + g_phase;
+
+    // Up to the next locked edge, but no further than the active picture plus
+    // a margin: the front porch is not worth rawbuf.
+    uint32_t samples = (uint32_t)((int32_t)line - from - (int32_t)relock) / g_cyc;
     uint32_t cap = (uint32_t)(((uint64_t)(g_active_w + 16u) * g_spp) >> 16);
     if (cap > g_max_samples) cap = g_max_samples;
     if (samples > cap)       samples = cap;
@@ -369,7 +408,7 @@ static bool fast_grab(uint skip, uint base, uint bits, fast_t *f)
     }
     f->samples = g_samples_per_line;
     f->words   = g_words_per_line;
-    f->delay   = g_delay;
+    f->delay   = g_delay_rise;
     f->bits    = g_bits;
     f->spw     = g_spw;
     f->shift   = g_shift;

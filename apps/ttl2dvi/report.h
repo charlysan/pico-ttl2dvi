@@ -9,6 +9,8 @@
 // screen shows) and raw.txt (the `capture` dump, for tools/grab.py).
 // Capture stops for a few seconds; the OSD says when it's done.
 // `report shot`: only the screenshot, ttl2dvi/shots/<card>-NNNN.bmp.
+// A report folder also gets a copy of REPORT_CARDS_PATH when the card has one.
+#define REPORT_CARDS_PATH "ttl2dvi/cards.ini"   // read at boot, over the built-in cards
 void cmd_report(int argc, char **argv);
 bool report_sd(void);
 bool report_shot(void);

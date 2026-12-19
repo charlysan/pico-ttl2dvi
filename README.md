@@ -188,6 +188,17 @@ Hold **PREV + NEXT** for 0.5 s to write a report to the microSD card:
 `ttl2dvi/reports/<card>-NNN/` with the console report, a screenshot and a raw
 frame. `report` prints the same report on the console.
 
+A `ttl2dvi/cards.ini` on the microSD card is read at boot over the built-in
+card list (`data/cards.ini`), so a card's clocks and positions can be changed
+without a firmware build. A section that starts with `id =` changes that card
+and only the keys it names:
+
+```
+[ibm-ega]
+id     = 7
+350.bp = 27
+```
+
 ```
    push buttons (each one to GND)              RP2350
    ──────────────────────────────              ──────
@@ -323,6 +334,7 @@ source auto on|off   automatic source detection (stored in flash)
 mode [n]             DVI output raster (reboots)
 status / state       signal and settings; state prints one line for tools
 bp / phase           capture framing: sampling window, sub-pixel sampling instant
+lock card|start|end  lock lines on the HSYNC pulse start or end (not saved)
 dotclock [MHz]       card dot clock, or default
 hpos / vpos          display position
 vscale [1..4]        vertical scale

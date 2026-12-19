@@ -147,6 +147,28 @@ static void card_prefix(char *out, size_t size)
     out[k] = '\0';
 }
 
+// src to dst on the card; a missing src is not an error.
+static FRESULT copy_file(const char *src, const char *dst)
+{
+    static FIL in;                              // out: s_file, free here
+    static uint8_t buf[512];
+    FIL *const out = &s_file;
+    FRESULT e = f_open(&in, src, FA_READ);
+    if (e == FR_NO_FILE) return FR_OK;
+    if (e) return e;
+    e = f_open(out, dst, FA_WRITE | FA_CREATE_ALWAYS);
+    if (e) { f_close(&in); return e; }
+    for (UINT n = 0, w; !e; ) {
+        e = f_read(&in, buf, sizeof buf, &n);
+        if (e || !n) break;
+        e = f_write(out, buf, n, &w);
+        if (!e && w != n) e = FR_DENIED;
+    }
+    f_close(&in);
+    const FRESULT c = f_close(out);
+    return e ? e : c;
+}
+
 static void say_error(FRESULT e)
 {
     char msg[32];
@@ -196,6 +218,10 @@ bool report_sd(void)
     if (!e) {
         snprintf(path, sizeof path, "%s/report.txt", dir);
         e = to_file(path, run_cmds);
+    }
+    if (!e) {
+        snprintf(path, sizeof path, "%s/cards.ini", dir);
+        e = copy_file(REPORT_CARDS_PATH, path);
     }
     sd_unmount();
 
