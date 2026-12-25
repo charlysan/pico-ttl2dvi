@@ -12,7 +12,7 @@ and feed it to the RP2350. The HDMI output is the Waveshare's own mini HDMI.
 
 ## SMD
 
-Two boards designed by **dabone**, both with the outline of a Pi Zero:
+Two boards designed by [dabone](https://github.com/dabonetn), both with the outline of a Pi Zero:
 
 | Board | Version | Buffers | Second DE-9 (J3) |
 |---|---|---|---|
