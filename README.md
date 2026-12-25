@@ -8,7 +8,7 @@ reconstructed into a framebuffer, and re-emitted as DVI by
 [PicoDVI](https://github.com/Wren6991/PicoDVI).
 
 <p align="center">
-  <img width="60%" src="./docs/img/hw_tht_rev_x1.jpg">
+  <img width="55%" src="./hardware/smd/screenshots/smd_3d.jpg" alt="SMD adapter board">
 </p>
 
 > **Disclaimer.** This is an experimental hobby project. The firmware and
@@ -27,7 +27,7 @@ reconstructed into a framebuffer, and re-emitted as DVI by
   - [Buffered (74HCT541 + resistors) - recommended, through-hole](#buffered-74hct541--resistors---recommended-through-hole)
   - [Buffered (74LVC245A, no resistors) - best](#buffered-74lvc245a-no-resistors---best)
   - [Controls: buttons and IR remote (optional)](#controls-buttons-and-ir-remote-optional)
-- [Adapter board](#adapter-board)
+- [Adapter boards](#adapter-boards)
 - [Quick start guide](#quick-start-guide)
 - [How it works](#how-it-works)
 - [Modules](#modules)
@@ -248,10 +248,16 @@ To use a remote, either:
 Firmware updates leave the map in place.
 
 
-## Adapter board
+## Adapter boards
 
-An experimental through-hole board design (KiCad) is in [hardware/tht](./hardware/tht/). See the [hardware documentation](./hardware/README.md) for how to build one.
-Rev A is untested; only the breadboard prototype has been verified.
+Experimental board designs (KiCad) for the Waveshare RP2350-PiZero:
+
+- **SMD** ([hardware/smd](./hardware/smd/)): two compact boards designed by dabone that plug on top of
+  the Waveshare. The *Buffered* one also has a buffered DE-9 output for a second monitor.
+- **Through-hole** ([hardware/tht](./hardware/tht/)): a larger board, easier to solder by hand.
+  Rev A is untested; only the breadboard prototype has been verified.
+
+See the [hardware documentation](./hardware/README.md) for how to build one.
 
 
 ## Quick start guide
