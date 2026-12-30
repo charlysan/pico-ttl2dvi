@@ -10,6 +10,8 @@
      c       mode 10h  64-COLOUR SWEEP -- 14 labelled swatches, paged
      s       mode 10h  all 64 at once via split-screen palette reload
      t       mode 3 text, 16 colour bars
+     g       centring ruler (ruler.h) in mode 00h; Space next mode, Backspace
+             previous: 00h-06h, 0Dh, 0Eh, 10h, then 80x43 text
      q       quit
 
    SCAN RATE differs per mode, and so does the number of live signal lines:
@@ -36,6 +38,18 @@
 #include <conio.h>
 #include <mem.h>
 #include <stdio.h>
+#include "ruler.h"
+
+static const grid_t grids[] = {
+    { 0x00, G_TEXT, 40, 0 }, { 0x01, G_TEXT, 40, 0 },
+    { 0x02, G_TEXT, 80, 0 }, { 0x03, G_TEXT, 80, 0 },
+    { 0x04, G_CGA4, 320, 200 }, { 0x05, G_CGA4, 320, 200 },
+    { 0x06, G_CGA2, 640, 200 },
+    { 0x0D, G_PLANAR, 320, 200 }, { 0x0E, G_PLANAR, 640, 200 },
+    { 0x10, G_PLANAR, 640, 350 },
+    { 0x03 | G_FONT8, G_TEXT, 80, 0 },
+};
+#define NGRID (int)(sizeof grids / sizeof grids[0])
 
 #define SC_INDEX  0x3C4          /* Sequencer */
 #define SC_DATA   0x3C5
@@ -363,7 +377,8 @@ static void bars_text16(void)
 
 int main(void)
 {
-    int k, sweep_page = 0;
+    int k, sweep_page = 0, gi = 0;
+    g_ega = 1;
     printf("EGA pattern generator (ttl2dvi). Keys:\n");
     printf("  0Dh 320x200x16 (15.7 kHz, RGBI only)   1 bars  2 stripes  3 checker\n");
     printf("  0Eh 640x200x16 (15.7 kHz, RGBI only)   4 bars  5 stripes  6 checker\n");
@@ -375,6 +390,8 @@ int main(void)
     printf("  s  all 64 on ONE screen via split-screen palette reload\n");
     printf("     (4 bands x 16; holds until a key; black line at each boundary)\n");
     printf("  t  text 80x25, 16 colour bars (350 lines)\n");
+    printf("  g  centring ruler, mode 00h; Space = next mode, Backspace = previous\n");
+    printf("     (00h-06h, 0Dh, 0Eh, 10h, 80x43 text)\n");
     printf("  q  quit\n");
     printf("press a key...\n");
 
@@ -395,6 +412,9 @@ int main(void)
         case 'c': sweep64(sweep_page);
                   sweep_page = (sweep_page + 1) % 5;     break;
         case 's': sweep64_split();                       break;
+        case 'g': gi = 0;                      ruler_show(&grids[gi]); break;
+        case ' ': gi = (gi + 1) % NGRID;         ruler_show(&grids[gi]); break;
+        case 8:   gi = (gi + NGRID - 1) % NGRID; ruler_show(&grids[gi]); break;
         }
     }
     set_mode(3);

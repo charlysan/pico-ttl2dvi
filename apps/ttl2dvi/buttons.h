@@ -10,6 +10,7 @@
 #define EV_BACK    (1u << 3)    // long press, once while held
 #define EV_RESET   (1u << 4)    // ENTER + UP held 2 s
 #define EV_BOOTSEL (1u << 5)    // ENTER + DOWN held 2 s
+#define EV_REPORT  (1u << 6)    // UP + DOWN held 0.5 s, without ENTER
 #define EV_NAV     (EV_UP | EV_DOWN | EV_ENTER | EV_BACK)
 
 void buttons_init(void);

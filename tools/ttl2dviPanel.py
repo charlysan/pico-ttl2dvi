@@ -49,7 +49,10 @@ def parse_list(text):
     """`mode` / `source` listings -> (names by index, current index)."""
     names, cur = [], None
     for ln in (text or "").splitlines():
-        m = re.match(r"\s*(\d+)\s+(\S+)", ln)
+        # Card names can have spaces ("IBM CGA"); `source` lines go on with
+        # "N data bits".
+        m = (re.match(r"\s*(\d+)\s+(.+?)\s+\d+ data bits", ln)
+             or re.match(r"\s*(\d+)\s+(\S+)", ln))
         if not m:
             continue
         idx, name = int(m.group(1)), m.group(2)

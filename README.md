@@ -8,7 +8,7 @@ reconstructed into a framebuffer, and re-emitted as DVI by
 [PicoDVI](https://github.com/Wren6991/PicoDVI).
 
 <p align="center">
-  <img width="60%" src="./docs/img/hw_tht_rev_x1.jpg">
+  <img width="55%" src="./hardware/smd/screenshots/smd_3d.jpg" alt="SMD adapter board">
 </p>
 
 > **Disclaimer.** This is an experimental hobby project. The firmware and
@@ -27,7 +27,7 @@ reconstructed into a framebuffer, and re-emitted as DVI by
   - [Buffered (74HCT541 + resistors) - recommended, through-hole](#buffered-74hct541--resistors---recommended-through-hole)
   - [Buffered (74LVC245A, no resistors) - best](#buffered-74lvc245a-no-resistors---best)
   - [Controls: buttons and IR remote (optional)](#controls-buttons-and-ir-remote-optional)
-- [Adapter board](#adapter-board)
+- [Adapter boards](#adapter-boards)
 - [Quick start guide](#quick-start-guide)
 - [How it works](#how-it-works)
 - [Modules](#modules)
@@ -184,6 +184,21 @@ box can be tuned without a computer. Both are optional.
 Hold **ENTER + PREV** for 2 s to reset, **ENTER + NEXT** for 2 s to reboot into
 USB BOOTSEL (for a UF2). The screen counts down; let go to cancel.
 
+Hold **PREV + NEXT** for 0.5 s to write a report to the microSD card:
+`ttl2dvi/reports/<card>-NNN/` with the console report, a screenshot and a raw
+frame. `report` prints the same report on the console.
+
+A `ttl2dvi/cards.ini` on the microSD card is read at boot over the built-in
+card list (`data/cards.ini`), so a card's clocks and positions can be changed
+without a firmware build. A section that starts with `id =` changes that card
+and only the keys it names:
+
+```
+[ibm-ega]
+id     = 7
+350.bp = 27
+```
+
 ```
    push buttons (each one to GND)              RP2350
    ──────────────────────────────              ──────
@@ -233,10 +248,16 @@ To use a remote, either:
 Firmware updates leave the map in place.
 
 
-## Adapter board
+## Adapter boards
 
-An experimental through-hole board design (KiCad) is in [hardware/tht](./hardware/tht/). See the [hardware documentation](./hardware/README.md) for how to build one.
-Rev A is untested; only the breadboard prototype has been verified.
+Experimental board designs (KiCad) for the Waveshare RP2350-PiZero:
+
+- **SMD** ([hardware/smd](./hardware/smd/)): two compact boards designed by dabone that plug on top of
+  the Waveshare. The *Buffered* one also has a buffered DE-9 output for a second monitor.
+- **Through-hole** ([hardware/tht](./hardware/tht/)): a larger board, easier to solder by hand.
+  Rev A is untested; only the breadboard prototype has been verified.
+
+See the [hardware documentation](./hardware/README.md) for how to build one.
 
 
 ## Quick start guide
@@ -319,12 +340,13 @@ source auto on|off   automatic source detection (stored in flash)
 mode [n]             DVI output raster (reboots)
 status / state       signal and settings; state prints one line for tools
 bp / phase           capture framing: sampling window, sub-pixel sampling instant
+lock card|start|end  lock lines on the HSYNC pulse start or end (not saved)
 dotclock [MHz]       card dot clock, or default
 hpos / vpos          display position
 vscale [1..4]        vertical scale
 scanlines on|off|switch  blank every other line (vscale >= 2)
 mdalevels            MDA grey levels
-slots                saved settings for this source
+slots                saved settings for this source, with positions per mode timing
 save / load / clear  settings slots in flash (8 per source)
 default [n|off]      slot applied at boot
 detect / measure     which source auto would pick / measure the dot clock
@@ -333,6 +355,8 @@ osd ...              on-screen display; osd live toggles live measurements
 ir on|off / ir map   print IR remote codes / list the loaded key map
 reboot / bootsel     reboot / reboot into USB BOOTSEL (for a UF2)
 capture / fastcap    dump a frame over USB (tools/grab.py, tools/autotune.py)
+report [sd|shot]     everything a bug report needs; sd: to the microSD card;
+                     shot: just a screenshot to the card
 dvi_test             on-screen test pattern
 ```
 

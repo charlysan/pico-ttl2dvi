@@ -101,7 +101,7 @@ void osd_status(bool echo)
     }
     char text[80];
     snprintf(text, sizeof text, "%-7s  %3lu.%01lu MHz  H %5s Hz  V %5s Hz",
-             source_group_name(source_group()),
+             source_label(),
              (unsigned long)(f / 1000000u), (unsigned long)((f / 100000u) % 10u), h, v);
     if (echo) printf("osd: %s\n", text);
     show(text, TEXT_MS);
@@ -166,7 +166,7 @@ static void live_show(uint64_t now)
 
     char text[96];
     snprintf(text, sizeof text, "%-7s  H %5s  V %6s  L %3s  %4s fps  %-8s",
-             source_group_name(source_group()), h, v, l, fps, state_name(si.state));
+             source_label(), h, v, l, fps, state_name(si.state));
     video_osd_show(text, 0);
 }
 

@@ -21,6 +21,8 @@ static const struct { const char *label, *action; char rep; } acts[] = {
     { "OSD live",   "osd live",         '-' },
     { "OSD hide",   "osd hide",         '-' },
     { "Scanlines",  "scanlines switch", '-' },
+    { "Report",     "report sd",        '-' },
+    { "Shot",       "report shot",      '-' },
     { "Load 0",     "load 0",           '-' },
     { "Load 1",     "load 1",           '-' },
     { "Load 2",     "load 2",           '-' },

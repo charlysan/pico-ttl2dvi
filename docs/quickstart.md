@@ -41,6 +41,7 @@ Source, system clock, line rate, frame rate. It hides after 5 s.
 | ENTER | open / select | back (0.6 s) |
 | ENTER + PREV | | reset (2 s) |
 | ENTER + NEXT | | USB BOOTSEL (2 s) |
+| PREV + NEXT | | report to the SD card (0.5 s) |
 
 The menu closes after 10 s without input.
 
@@ -80,7 +81,7 @@ Source    Select · Auto detect · Detect now
 Output    the source's output modes
 OSD       Status · Live · Hold
 Remote    Learn
-Info      Version · Status
+Info      Version · Status · Report · Shot
 ```
 
 ## 5. Tune a card
@@ -118,6 +119,12 @@ Tune  Save to slot  <  0  -             >
 ```
 
 Saving reboots. Profiles > Default applies a slot at every boot.
+
+**Modes that land in different places.** Some cards shift the picture when
+they change mode (40- vs 80-column text, say). Set Back porch / position in
+each mode, switch modes with the knobs as they are, and save once at the end:
+the firmware remembers the position per mode timing and picks it whenever
+the card returns to that mode. `slots` on the console lists them.
 
 ## 7. Learn a remote
 

@@ -3,6 +3,7 @@
 
 Usage:
     python3 grab.py /dev/tty.usbmodemXXXX [out.png] [--raw] [--vscale N]
+    python3 grab.py raw.txt [out.png] ...      (a report's raw.txt from the SD card)
 
 Sends "capture" to the console, reads the block the firmware emits between
 "@@@BEGIN" and "@@@END":
@@ -30,12 +31,9 @@ Writes a PNG (needs Pillow) plus a netpbm file that needs no deps. Older dumps
 without BPP or SPP load as MDA at one sample per pixel.
 """
 import argparse
+import os
 import sys
 
-try:
-    import serial  # pyserial
-except ImportError:
-    sys.exit("need pyserial:  pip install pyserial")
 
 ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+/"
 VALUE = {c: i for i, c in enumerate(ALPHABET)}
@@ -79,15 +77,24 @@ def colour(v, bpp):
 
 
 def read_frame(port):
-    s = serial.Serial(port, 115200, timeout=5)
-    s.reset_input_buffer()
-    s.write(b"capture\r")
-    data = bytearray()
-    while b"@@@END" not in data:
-        chunk = s.read(4096)
-        if not chunk:
-            sys.exit("timed out (is the board flashed and the PC/card on?)")
-        data += chunk
+    if os.path.isfile(port):            # raw.txt from a report on the SD card
+        data = open(port, "rb").read()
+        if b"@@@END" not in data:
+            sys.exit("%s: no @@@BEGIN..@@@END frame" % port)
+    else:
+        try:
+            import serial  # pyserial
+        except ImportError:
+            sys.exit("need pyserial:  pip install pyserial")
+        s = serial.Serial(port, 115200, timeout=5)
+        s.reset_input_buffer()
+        s.write(b"capture\r")
+        data = bytearray()
+        while b"@@@END" not in data:
+            chunk = s.read(4096)
+            if not chunk:
+                sys.exit("timed out (is the board flashed and the PC/card on?)")
+            data += chunk
 
     body = data.split(b"@@@BEGIN", 1)[1].split(b"@@@END", 1)[0]
     lines = [ln.strip() for ln in body.decode("ascii", "ignore").splitlines()]
@@ -148,7 +155,7 @@ def histogram(rows, bpp):
 
 def main():
     ap = argparse.ArgumentParser(description="Grab one frame and save a PNG.")
-    ap.add_argument("port")
+    ap.add_argument("port", help="serial port, or a report's raw.txt")
     ap.add_argument("out", nargs="?", default="frame.png")
     ap.add_argument("--raw", action="store_true",
                     help="keep every sample, don't resample oversampled lines")

@@ -11,6 +11,7 @@
 #include "capture.h"
 #include "video.h"
 #include "source.h"
+#include "report.h"
 #include "view.h"
 #include "sigcheck.h"
 #include "detect.h"
@@ -32,7 +33,7 @@ void cmd_status(int argc, char **argv) {
 
     const source_mode_t *src = source_active();
     printf("  SOURCE: %s, %u data bits, %ux\n",
-           src->name, src->data_bits, capture_oversample());
+           source_label(), src->data_bits, capture_oversample());
     printf("  SYSCLK: %lu.%03lu MHz\n",
            (unsigned long)(f / 1000000),
            (unsigned long)((f / 1000) % 1000));
@@ -88,6 +89,8 @@ void cmd_status(int argc, char **argv) {
 // One line, space-separated key=value, for tools polling the device. Only
 // values already known: HSYNC/VSYNC come from the signal check, so it never
 // waits for a sync measurement.
+static const char *const lock_names[] = { "card", "start", "end" };
+
 void cmd_state(int argc, char **argv) {
     (void)argc; (void)argv;
     static const char *const sig[] = { "none", "unstable", "stable" };
@@ -97,14 +100,15 @@ void cmd_state(int argc, char **argv) {
     const uint32_t hs = live ? si.hsync_hz : 0, vs = live ? si.vsync_mhz : 0;
     printf("state src=%u grp=%u auto=%u mode=%u hs=%lu vs=%lu.%02lu sig=%s bits=%u os=%u"
            " bp=%d phase=%d pxcyc=%u dot=%u vscale=%u vpos=%d hpos=%d scan=%u lvl=%u,%u"
-           " def=%d\n",
+           " def=%d lock=%s lockset=%s\n",
            source_active_index(), source_group(), source_auto() ? 1u : 0u,
            video_mode_current(), (unsigned long)hs,
            (unsigned long)(vs / 1000u), (unsigned long)(vs % 1000u / 10u), sig[si.state],
            source_active()->data_bits, capture_oversample(), capture_get_bp(),
            capture_get_phase(), capture_px_cyc(), capture_dot_hz(), view_get_vscale(),
            view_get_vpos(), view_get_hpos(), video_get_scanlines() ? 1u : 0u,
-           view_get_mda_normal(), view_get_mda_bright(), settings_default());
+           view_get_mda_normal(), view_get_mda_bright(), settings_default(),
+           capture_get_lock() ? "end" : "start", lock_names[capture_get_lock_set()]);
 }
 
 void cmd_source(int argc, char **argv) {
@@ -133,15 +137,22 @@ void cmd_source(int argc, char **argv) {
     printf("  auto detection: %s\n", source_auto() ? "on" : "off");
     for (uint i = 0; i < source_count(); i++) {
         const source_mode_t *s = source_get(i);
-        printf("  %u  %-6s %u data bits @ GP%u, %u px, %u.%03u MHz dot%s, sysclk %u",
+        printf("  %u  %-8s %u data bits @ GP%u, %u px, %u.%03u MHz dot%s, sysclk %u",
                i, s->name, s->data_bits, s->data_base, s->active_w,
                s->dot_hz / 1000000u, (s->dot_hz / 1000u) % 1000u,
                i == source_active_index() && capture_oversample() > 1 ? " (2x)" : "",
                s->sysclk_khz / 1000u);
         if (s->sysclk_khz % 1000u) printf(".%u", (s->sysclk_khz % 1000u) / 100u);
-        printf(" MHz%s%s\n", s->id == SRC_ID_EGA ? ", both families" : "",
+        printf(" MHz%s%s\n", s->type == SRC_ID_EGA ? ", both families" : "",
                i == source_active_index() ? "   <- current" : "");
     }
+    if (source_skipped())
+        printf("  cards.ini: %u section%s skipped (bad key or value, or sysclk out of reach)\n",
+               source_skipped(), source_skipped() == 1 ? "" : "s");
+    const source_sd_t *sd = source_sd();
+    if (sd->read)
+        printf("  SD card " REPORT_CARDS_PATH ": %u changed, %u added, %u skipped\n",
+               sd->changed, sd->added, sd->skipped);
 }
 
 void cmd_mode(int argc, char **argv) {
@@ -328,6 +339,19 @@ static bool slot_arg(int argc, char **argv, uint *n) {
     return true;
 }
 
+static void print_timings(const settings_timing_t *tab, int cur, const char *indent)
+{
+    const uint32_t sys = clock_get_hz(clk_sys);
+    const uint px = capture_px_cyc() ? capture_px_cyc() : 1u;
+    for (uint i = 0; i < SETTINGS_TIMINGS; i++) {
+        const settings_timing_t *e = &tab[i];
+        if (!e->line) continue;
+        printf("%s%c %lu Hz, pulse %u px: bp %d, phase %u, hpos %d, vpos %d\n", indent,
+               (int)i == cur ? '>' : ' ', (unsigned long)(sys / e->line),
+               (e->pulse + px / 2u) / px, e->bp, e->phase, e->hpos, e->vpos);
+    }
+}
+
 void cmd_slots(int argc, char **argv) {
     (void)argc; (void)argv;
     const int def = settings_default();
@@ -342,8 +366,24 @@ void cmd_slots(int argc, char **argv) {
                t->bp, t->phase, (unsigned long)(t->dot_hz / 1000000u),
                (unsigned long)((t->dot_hz / 100u) % 10000u), t->vscale, t->vpos, t->hpos,
                t->scanlines ? "on" : "off", t->lvl_normal, t->lvl_bright);
+        if (settings_slot_card(t) != source_active()->id)
+            printf("       saved on %s: loads by hand, never as default here\n",
+                   source_card_name(settings_slot_card(t)));
+        print_timings(settings_slot_timings(n), -1, "      ");
     }
     if (def >= 0) printf("  * = default, applied at boot\n");
+    int cur;
+    const settings_timing_t *live = settings_live_timings(&cur);
+    bool any = false;
+    for (uint i = 0; i < SETTINGS_TIMINGS; i++) any |= live[i].line != 0;
+    printf("  live timings, > = now (save keeps them):%s\n", any ? "" : " none yet");
+    print_timings(live, cur, "  ");
+    uint32_t line, pulse;
+    if (settings_timing_now(&line, &pulse) && cur < 0) {
+        const uint px = capture_px_cyc() ? capture_px_cyc() : 1u;
+        printf("  > %lu Hz, pulse %lu px: the slot's values\n",
+               (unsigned long)(clock_get_hz(clk_sys) / line), (unsigned long)((pulse + px / 2u) / px));
+    }
 }
 
 void cmd_save(int argc, char **argv) {
@@ -373,7 +413,13 @@ void cmd_default(int argc, char **argv) {
     }
     if (!strcmp(argv[1], "off")) { settings_set_default(-1); return; }
     if (!slot_arg(argc, argv, &n)) return;
-    if (!settings_slot(n)) { printf("slot %u is empty\n", n); return; }
+    const settings_slot_t *t = settings_slot(n);
+    if (!t) { printf("slot %u is empty\n", n); return; }
+    if (settings_slot_card(t) != source_active()->id) {
+        printf("slot %u was saved on %s: save it again on this card first\n", n,
+               source_card_name(settings_slot_card(t)));
+        return;
+    }
     settings_set_default((int)n);
 }
 
@@ -421,6 +467,17 @@ void cmd_phase(int argc, char **argv) {
         osd_knob("phase %d/%u", capture_get_phase(), capture_px_cyc());
     }
     printf("phase = %d/%u px\n", capture_get_phase(), capture_px_cyc());
+}
+
+void cmd_lock(int argc, char **argv) {
+    if (argc >= 2) {
+        uint i = 0;
+        while (i < 3 && strcmp(argv[1], lock_names[i])) i++;
+        if (i == 3) { printf("usage: lock [card|start|end]\n"); return; }
+        capture_set_lock((capture_lock_t)i);
+    }
+    printf("lock = %s, %s in use (not saved; card = cards.ini `lock`)\n",
+           lock_names[capture_get_lock_set()], capture_get_lock() ? "end" : "start");
 }
 
 void cmd_test(int argc, char **argv) {

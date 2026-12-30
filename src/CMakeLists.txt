@@ -8,6 +8,9 @@ add_library(ttl2dvi_core STATIC
     view/view.c
     settings/settings.c
     ir/ir.c
+    sd/sd.c
+    ${CMAKE_SOURCE_DIR}/extern/fatfs/ff.c
+    ${CMAKE_SOURCE_DIR}/extern/fatfs/ffunicode.c
 )
 
 # PIO headers: sync-period countdown (HSYNC/VSYNC measure) + the 2bpp sampler.
@@ -23,6 +26,8 @@ target_include_directories(ttl2dvi_core PUBLIC
     ${CMAKE_CURRENT_LIST_DIR}/view
     ${CMAKE_CURRENT_LIST_DIR}/settings
     ${CMAKE_CURRENT_LIST_DIR}/ir
+    ${CMAKE_CURRENT_LIST_DIR}/sd
+    ${CMAKE_SOURCE_DIR}/extern/fatfs
     ${CMAKE_SOURCE_DIR}/extern/dvi     # common_dvi_pin_configs.h (via board.h)
 )
 
@@ -41,4 +46,5 @@ target_link_libraries(ttl2dvi_core PUBLIC
     hardware_dma
     hardware_watchdog
     hardware_flash
+    hardware_spi
 )

@@ -7,6 +7,7 @@
 #define DELAY_US   400000   // UP/DOWN held this long starts repeating
 #define REPEAT_US  100000
 #define COMBO_US   2000000  // ENTER + UP/DOWN held this long: reset / BOOTSEL
+#define REPORT_US  500000   // UP + DOWN held this long: report
 
 enum { UP, DOWN, ENTER, NBTN };
 
@@ -20,6 +21,9 @@ static bool     enter_used;         // another button went down during this ENTE
 static uint     combo;              // BUTTONS_COMBO_*, 0 = none
 static uint64_t combo_start;
 static bool     combo_fired;
+static bool     both;               // UP + DOWN down together
+static uint64_t both_start;
+static bool     both_fired;
 
 void buttons_init(void)
 {
@@ -51,8 +55,8 @@ uint buttons_poll(void)
                     next_repeat[UP] = next_repeat[DOWN] = now + DELAY_US;
                 }
             } else if (d) {
-                if (down[ENTER]) enter_used = true;
-                else             ev |= i == UP ? EV_UP : EV_DOWN;
+                if (down[ENTER])                    enter_used = true;
+                else if (!down[i == UP ? DOWN : UP]) ev |= i == UP ? EV_UP : EV_DOWN;
                 next_repeat[i] = now + DELAY_US;
             }
         } else if (down[i]) {
@@ -61,11 +65,19 @@ uint buttons_poll(void)
                     ev |= EV_BACK;
                     long_sent = true;
                 }
-            } else if (!down[ENTER] && now >= next_repeat[i]) {
+            } else if (!down[ENTER] && !both && now >= next_repeat[i]) {
                 ev |= i == UP ? EV_UP : EV_DOWN;
                 next_repeat[i] = now + REPEAT_US;
             }
         }
+    }
+
+    // UP + DOWN held: the report.
+    if (!down[ENTER] && down[UP] && down[DOWN]) {
+        if (!both) { both = true; both_start = now; both_fired = false; }
+        if (!both_fired && now - both_start >= REPORT_US) { ev |= EV_REPORT; both_fired = true; }
+    } else if (!down[UP] && !down[DOWN]) {
+        both = false;
     }
 
     const uint c = !down[ENTER] || down[UP] == down[DOWN] ? 0u

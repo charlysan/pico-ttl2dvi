@@ -25,6 +25,14 @@
 #define PIN_BTN_DOWN  8
 #define PIN_BTN_ENTER 9
 
+// ---- Waveshare's microSD slot, SPI1 in SPI mode (D1, D2 pulled up, unused) ----
+#define PIN_SD_SCK    30
+#define PIN_SD_MOSI   31
+#define PIN_SD_MISO   40
+#define PIN_SD_D1     41
+#define PIN_SD_D2     42
+#define PIN_SD_CS     43
+
 // ---- per-board DVI output ----
 #if defined(TTL_BOARD_pizero)
     // Waveshare RP2350-PiZero (RP2350B): TMDS {36,34,32} clk 38 -> base 16
